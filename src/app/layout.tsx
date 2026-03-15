@@ -26,7 +26,7 @@ export default function RootLayout({
   return (
     <html lang="zh-TW">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} min-h-screen bg-gradient-to-b from-amber-100 to-orange-100 font-sans text-amber-950 antialiased dark:from-amber-950 dark:to-orange-950 dark:text-amber-50`}
+        className={`${geistSans.variable} ${geistMono.variable} min-h-screen font-sans text-rose-950 antialiased`}
       >
         <GameProvider>
           {children}

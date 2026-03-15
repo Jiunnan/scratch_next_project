@@ -20,13 +20,22 @@ export interface DrawRecord {
 export interface AppSettings {
   rouletteImageUrl?: string;
   scratchImageUrl?: string;
+  /** 刮刮樂刮除面積（%），50–150，預設 80 表示為原始的 80%（縮小 20%） */
+  scratchAreaPercent?: number;
   lotteryImageUrl?: string;
   gachaImageUrl?: string;
 }
+
+/** 抽獎模式 */
+export type DrawMode =
+  | "pure_draw"
+  | "physical_draw";
 
 /** 匯出/匯入用完整資料 */
 export interface ExportData {
   prizes: PrizeItem[];
   settings: AppSettings;
+  drawMode?: DrawMode;
+  probabilityConfirmed?: boolean;
   exportedAt: string;
 }

@@ -1,7 +1,16 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
-import type { AppSettings, DrawRecord, ExportData, PrizeItem } from "@/types/game";
+import {
+  pickPrizeByMode,
+} from "@/lib/draw";
+import type {
+  AppSettings,
+  DrawMode,
+  DrawRecord,
+  ExportData,
+  PrizeItem,
+} from "@/types/game";
 
 interface GameContextValue {
   prizes: PrizeItem[];
@@ -15,36 +24,40 @@ interface GameContextValue {
   loadFromLocal: () => boolean;
   exportData: () => ExportData;
   importData: (data: ExportData) => void;
-  /** 依機率抽一個獎項，回傳抽中的 PrizeItem，並會自動 addDrawRecord */
-  drawOne: (drawnBy: string) => PrizeItem | null;
+  drawMode: DrawMode;
+  setDrawMode: (mode: DrawMode) => void;
+  probabilityConfirmed: boolean;
+  setProbabilityConfirmed: (value: boolean) => void;
+  /** 預抽獎（不扣數量、不寫抽獎者紀錄） */
+  previewDrawOne: () => PrizeItem | null;
+  /** 抽獎結算（才扣數量並寫入最近抽獎者） */
+  finalizeDraw: (prizeId: string, drawnBy: string) => PrizeItem | null;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
 
 const STORAGE_KEY = "playground-game-data";
 
-function generateId() {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+function normalizeLegacyDrawMode(mode: string | undefined): DrawMode {
+  if (mode === "pure_draw" || mode === "physical_draw") return mode;
+  // 舊版模式相容：一律轉成新版兩種模式
+  if (mode === "probability") return "pure_draw";
+  if (mode === "quantity_probability" || mode === "probability_with_quantity") {
+    return "physical_draw";
+  }
+  return "physical_draw";
 }
 
-/** 依機率抽一個獎項（機率為權重，依比例隨機） */
-function pickByProbability(prizes: PrizeItem[]): PrizeItem | null {
-  if (prizes.length === 0) return null;
-  const total = prizes.reduce((sum, p) => sum + p.quantity * Math.max(0, p.probability), 0);
-  if (total <= 0) return null;
-  let r = Math.random() * total;
-  for (const p of prizes) {
-    const w = p.quantity * Math.max(0, p.probability);
-    if (r < w) return p;
-    r -= w;
-  }
-  return prizes[prizes.length - 1];
+function generateId() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const [prizes, setPrizes] = useState<PrizeItem[]>([]);
   const [drawHistory, setDrawHistory] = useState<DrawRecord[]>([]);
   const [settings, setSettings] = useState<AppSettings>({});
+  const [drawMode, setDrawMode] = useState<DrawMode>("physical_draw");
+  const [probabilityConfirmed, setProbabilityConfirmed] = useState(true);
 
   const addDrawRecord = useCallback((record: Omit<DrawRecord, "id">) => {
     setDrawHistory((prev) => [
@@ -55,10 +68,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   const clearDrawHistory = useCallback(() => setDrawHistory([]), []);
 
-  const drawOne = useCallback(
-    (drawnBy: string): PrizeItem | null => {
-      const available = prizes.filter((p) => p.quantity > 0);
-      const picked = pickByProbability(available);
+  const previewDrawOne = useCallback((): PrizeItem | null => {
+    return pickPrizeByMode(prizes, drawMode);
+  }, [prizes, drawMode]);
+
+  const finalizeDraw = useCallback(
+    (prizeId: string, drawnBy: string): PrizeItem | null => {
+      const picked = prizes.find((p) => p.id === prizeId);
       if (!picked) return null;
       addDrawRecord({
         prizeId: picked.id,
@@ -66,24 +82,29 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         drawnAt: new Date().toISOString(),
         drawnBy,
       });
-      setPrizes((prev) =>
-        prev.map((p) =>
-          p.id === picked.id ? { ...p, quantity: Math.max(0, p.quantity - 1) } : p
-        )
-      );
-      return { ...picked, quantity: picked.quantity - 1 };
+      if (drawMode === "physical_draw") {
+        setPrizes((prev) =>
+          prev.map((p) =>
+            p.id === picked.id ? { ...p, quantity: Math.max(0, p.quantity - 1) } : p
+          )
+        );
+        return { ...picked, quantity: Math.max(0, picked.quantity - 1) };
+      }
+      return picked;
     },
-    [prizes, addDrawRecord]
+    [prizes, drawMode, addDrawRecord]
   );
 
   const saveToLocal = useCallback(() => {
     const data: ExportData = {
       prizes,
       settings,
+      drawMode,
+      probabilityConfirmed,
       exportedAt: new Date().toISOString(),
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  }, [prizes, settings]);
+  }, [prizes, settings, drawMode, probabilityConfirmed]);
 
   const loadFromLocal = useCallback((): boolean => {
     try {
@@ -92,6 +113,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const data = JSON.parse(raw) as ExportData;
       if (data.prizes?.length !== undefined) setPrizes(data.prizes);
       if (data.settings) setSettings(data.settings);
+      if (data.drawMode) setDrawMode(normalizeLegacyDrawMode(data.drawMode));
+      if (typeof data.probabilityConfirmed === "boolean") {
+        setProbabilityConfirmed(data.probabilityConfirmed);
+      }
       return true;
     } catch {
       return false;
@@ -102,14 +127,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     (): ExportData => ({
       prizes,
       settings,
+      drawMode,
+      probabilityConfirmed,
       exportedAt: new Date().toISOString(),
     }),
-    [prizes, settings]
+    [prizes, settings, drawMode, probabilityConfirmed]
   );
 
   const importData = useCallback((data: ExportData) => {
     if (data.prizes?.length !== undefined) setPrizes(data.prizes);
     if (data.settings) setSettings(data.settings);
+    if (data.drawMode) setDrawMode(normalizeLegacyDrawMode(data.drawMode));
+    if (typeof data.probabilityConfirmed === "boolean") {
+      setProbabilityConfirmed(data.probabilityConfirmed);
+    }
   }, []);
 
   const value = useMemo<GameContextValue>(
@@ -125,7 +156,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       loadFromLocal,
       exportData,
       importData,
-      drawOne,
+      drawMode,
+      setDrawMode,
+      probabilityConfirmed,
+      setProbabilityConfirmed,
+      previewDrawOne,
+      finalizeDraw,
     }),
     [
       prizes,
@@ -137,7 +173,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       loadFromLocal,
       exportData,
       importData,
-      drawOne,
+      drawMode,
+      probabilityConfirmed,
+      previewDrawOne,
+      finalizeDraw,
     ]
   );
 

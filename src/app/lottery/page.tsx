@@ -1,79 +1,121 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useGame } from "@/context/GameContext";
 import { GameLayout } from "@/components/GameLayout";
+import { getAvailablePrizes } from "@/lib/draw";
+
+const SHAKE_DURATION_MS = 1800;
 
 export default function LotteryPage() {
-  const { prizes, settings, drawOne } = useGame();
+  const { prizes, settings, previewDrawOne, finalizeDraw, drawMode } = useGame();
   const [drawnBy, setDrawnBy] = useState("");
   const [result, setResult] = useState<string | null>(null);
   const [drawing, setDrawing] = useState(false);
+  const [showResultModal, setShowResultModal] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
 
-  const available = prizes.filter((p) => p.quantity > 0);
+  const available = getAvailablePrizes(prizes, drawMode);
+  const tubeImage = settings.lotteryImageUrl || "/lottery-tube.png";
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleDraw = () => {
     if (available.length === 0 || drawing) return;
     setDrawing(true);
     setResult(null);
+    setShowResultModal(false);
     const name = drawnBy.trim() || "匿名";
-    setTimeout(() => {
-      const picked = drawOne(name);
-      setResult(picked?.name ?? null);
+    const picked = previewDrawOne();
+    if (!picked) {
       setDrawing(false);
-    }, 1200);
+      return;
+    }
+    setTimeout(() => {
+      setResult(picked.name);
+      finalizeDraw(picked.id, name);
+      setDrawing(false);
+      setShowResultModal(true);
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
+        setShowResultModal(false);
+      }, 3000);
+    }, SHAKE_DURATION_MS);
   };
 
   return (
     <GameLayout title="抽籤">
       <div className="flex flex-col items-center gap-6">
-        {settings.lotteryImageUrl ? (
-          <div className="relative h-40 w-32 overflow-hidden rounded-lg">
+        {/* 籤筒 + 籤：螢幕一半 */}
+        <div
+          className="relative flex shrink-0 flex-col items-center justify-center"
+          style={{
+            width: "50vmin",
+            height: "50vmin",
+            minWidth: 200,
+            minHeight: 200,
+          }}
+        >
+          <div
+            className={`relative h-3/5 w-2/5 transition-transform ${
+              drawing ? "animate-[shake-diagonal_0.24s_ease-in-out_infinite]" : ""
+            }`}
+          >
             <Image
-              src={settings.lotteryImageUrl}
+              src={tubeImage}
               alt="籤筒"
               fill
-              className="object-cover"
+              className="object-contain"
               unoptimized
             />
           </div>
-        ) : (
-          <div className="flex h-40 w-32 flex-col items-center justify-end rounded-lg border-4 border-amber-600 bg-amber-100 pb-2 dark:bg-amber-900">
-            <div className="flex flex-wrap justify-center gap-1">
-              {available.slice(0, 8).map((p) => (
-                <div
-                  key={p.id}
-                  className="h-4 w-3 rounded-sm bg-amber-600 dark:bg-amber-500"
-                  title={p.name}
-                />
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">籤筒</p>
-          </div>
-        )}
+
+        </div>
         <input
           type="text"
           placeholder="抽獎者名稱"
           value={drawnBy}
           onChange={(e) => setDrawnBy(e.target.value)}
-          className="w-full max-w-xs rounded-xl border border-amber-300 bg-white px-4 py-2 text-amber-900 dark:border-amber-700 dark:bg-amber-900/50 dark:text-amber-100"
+          className="sakura-input w-full max-w-xs px-4 py-2"
         />
         <button
           type="button"
           onClick={handleDraw}
           disabled={drawing || available.length === 0}
-          className="w-full max-w-xs rounded-xl bg-amber-500 px-4 py-3 font-bold text-white shadow-lg disabled:opacity-50"
+          className="sakura-btn w-full max-w-xs px-4 py-3 font-bold text-white disabled:opacity-50"
         >
           {drawing ? "抽籤中…" : "抽一支籤"}
         </button>
+
         {result && (
-          <div className="w-full max-w-xs rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-center dark:bg-amber-900/50">
-            <p className="text-sm text-amber-700 dark:text-amber-300">抽中</p>
-            <p className="text-xl font-bold text-amber-900 dark:text-amber-100">{result}</p>
+          <div className="sakura-soft w-full max-w-xs p-4 text-center">
+            <p className="sakura-text text-sm">抽中</p>
+            <p className="sakura-title text-xl font-bold">{result}</p>
           </div>
         )}
       </div>
+
+      {showResultModal && result && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-transparent px-4">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-md border-2 border-[#ff8fc2] px-6 py-8 text-center">
+            <div className="absolute left-0 right-0 top-0 h-2 bg-[#ffb9db]" />
+            <div className="absolute bottom-0 left-0 right-0 h-2 bg-[#ffb9db]" />
+            <div className="absolute inset-0 -z-10 bg-[repeating-linear-gradient(0deg,#ffeaf4_0px,#ffeaf4_16px,#ffd9ea_16px,#ffd9ea_19px)]" />
+            <p className="mb-2 text-sm text-[#b34f82]">抽籤結果</p>
+            <p className="text-2xl font-extrabold tracking-widest text-[#9a2f67]">
+              {result}
+            </p>
+          </div>
+        </div>
+      )}
     </GameLayout>
   );
 }
