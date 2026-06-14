@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useGame } from "@/context/GameContext";
 import { GameLayout } from "@/components/GameLayout";
+import { RouletteWheel } from "@/components/RouletteWheel";
 import { getAvailablePrizes, getSegmentAngles } from "@/lib/draw";
+
+const POINTER_DEG = 90;
 
 const FIXED_SPIN_MS = 6000;
 const FINAL_SLOW_MS = 1800;
@@ -45,7 +48,7 @@ export default function RoulettePage() {
     getAvailablePrizes(prizes, drawMode);
   const wheelSegments = lockedSegments ?? available;
   const wheelSourcePrizes = lockedSourcePrizes ?? prizes;
-  const { cumDeg: wheelCum, centerDeg: wheelCenters } = getSegmentAngles(
+  const { cumDeg: wheelCum } = getSegmentAngles(
     wheelSegments,
     drawMode,
     wheelSourcePrizes
@@ -128,8 +131,8 @@ export default function RoulettePage() {
 
   const handleTickByRotation = (currentRotation: number) => {
     if (spinCumRef.current.length < 2) return;
-    // 指針在頂部(global 0°) -> 換算成轉盤本地角度
-    const localAtPointer = normalizeDeg(-currentRotation);
+    // 指針在右側(global 90°) -> 換算成轉盤本地角度
+    const localAtPointer = normalizeDeg(POINTER_DEG - currentRotation);
     const seg = getSegmentIndexByLocalAngle(localAtPointer, spinCumRef.current);
     if (seg >= 0 && seg !== lastPointerSegmentRef.current) {
       lastPointerSegmentRef.current = seg;
@@ -158,7 +161,7 @@ export default function RoulettePage() {
       sourceBefore
     );
     const winningCenter = beforeCenters[idx];
-    const winningStopNorm = normalizeDeg(360 - winningCenter); // 頂部指針 0deg
+    const winningStopNorm = normalizeDeg(POINTER_DEG - winningCenter);
     spinCumRef.current = beforeCum;
 
     setSpinning(true);
@@ -217,88 +220,14 @@ export default function RoulettePage() {
   return (
     <GameLayout title="轉盤">
       <div className="flex flex-col items-center gap-5">
-        <div
-          className="relative flex shrink-0 flex-col items-center"
-          style={{ width: "50vmin", height: "50vmin", minWidth: 220, minHeight: 220 }}
-        >
-          <div
-            className="pointer-events-none absolute left-1/2 top-0 z-10 -translate-x-1/2 -translate-y-0.5"
-            aria-hidden
-          >
-            <div className="h-0 w-0 border-l-[min(3vw,18px)] border-r-[min(3vw,18px)] border-t-[min(5vw,32px)] border-l-transparent border-r-transparent border-t-red-500" />
-          </div>
-
-          <div
-            className="relative flex flex-1 items-center justify-center"
-            style={{ width: "100%", height: "100%" }}
-          >
-            <button
-              type="button"
-              onClick={handleSpin}
-              disabled={spinning || available.length === 0}
-              className="absolute inset-0 overflow-hidden rounded-full border-4 border-gray-300 bg-white transition hover:border-gray-400 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              <div
-                className="absolute inset-0 rounded-full"
-                style={{ transform: `rotate(${rotation}deg)` }}
-              >
-                <div
-                  className="absolute inset-0 rounded-full"
-                  style={{
-                    background: wheelSegments.length
-                      ? `conic-gradient(${wheelSegments
-                          .map(
-                            (p, i) =>
-                              `hsl(${(i * 360) / Math.max(1, wheelSegments.length)}, 75%, 60%) ${wheelCum[i]}deg ${wheelCum[i + 1]}deg`
-                          )
-                          .join(", ")})`
-                      : "linear-gradient(to right, #ddd, #eee)",
-                  }}
-                />
-                {wheelSegments.map((p, i) => {
-                  const angle = wheelCenters[i];
-                  const segmentCount = Math.max(1, wheelSegments.length);
-                  const arcWidthVmin = (22 * 2 * Math.PI) / segmentCount * 0.85;
-                  const charCount = Math.max(1, p.name.length);
-                  const countScale = 10 / segmentCount;
-                  const lengthScale = 5 / charCount;
-                  const fontSizeVmin = 2.2 * countScale * lengthScale;
-                  const fontSize = `clamp(0.45rem, ${fontSizeVmin}vmin, 1.05rem)`;
-                  return (
-                    <div
-                      key={p.id}
-                      className="absolute left-1/2 top-1/2 origin-center text-white"
-                      style={{
-                        transform: `translate(-50%, -50%) rotate(${angle}deg) translateY(-22vmin)`,
-                        width: `${arcWidthVmin}vmin`,
-                        maxWidth: `${arcWidthVmin}vmin`,
-                        fontSize,
-                        fontWeight: 600,
-                        textAlign: "center",
-                        lineHeight: 1.2,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <span
-                        style={{
-                          display: "block",
-                          whiteSpace: "nowrap",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          width: "100%",
-                        }}
-                      >
-                        {p.name}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </button>
-          </div>
-        </div>
+        <RouletteWheel
+          segments={wheelSegments}
+          cumDeg={wheelCum}
+          rotation={rotation}
+          spinning={spinning}
+          disabled={available.length === 0}
+          onSpin={handleSpin}
+        />
 
         <p className="sakura-text text-center text-sm">
           {spinning ? "固定高速旋轉中，準備減速…" : "按一下轉盤或下方按鈕以旋轉"}
