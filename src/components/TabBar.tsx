@@ -8,6 +8,7 @@ const TABS = [
   { href: "/scratch", label: "刮刮樂", icon: "🎫" },
   { href: "/lottery", label: "抽籤", icon: "🎋" },
   { href: "/gacha", label: "轉蛋（未完成）", icon: "🥚" },
+  { href: "/socket-test", label: "Socket", icon: "🔌" },
   { href: "/settings", label: "設定", icon: "⚙️" },
 ] as const;
 
